@@ -4,13 +4,18 @@ import com.liftoff.app.data.LiftoffDatabase
 import com.liftoff.app.data.MissionManager
 import com.liftoff.app.data.Sortie
 import com.liftoff.app.data.SortieState
+import com.liftoff.app.garmin.GarminRuns
+import com.liftoff.app.garmin.LAUNCH_LOOKBACK_MILLIS
 import com.liftoff.app.settings.SettingsStore
+import com.liftoff.app.ui.garmin.GarminChoice
+import com.liftoff.app.ui.garmin.GarminFillController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -36,11 +41,39 @@ class InFlightViewModel(
      * and leave the coach turn running.
      */
     private val actionScope: CoroutineScope = scope,
-    /** Hands one generation id to the enqueue helper. Asked for at action time, never at construction. */
+    /** Null leaves "Fill from Garmin" out entirely, as in the tests that predate it. */
+    garminRuns: GarminRuns? = null,
+    /** Hands one generation id to the enqueue helper. Asked for at action time, never at construction. Last, so a test can pass it as a trailing lambda. */
     private val queueGeneration: (Long) -> Unit = {},
 ) {
     private val dao = db.flightPlanDao()
     private val sortieDao = db.sortieDao()
+    private val settingsStore = settings
+
+    // ── Fill from Garmin ─────────────────────────────────────────────
+    /** The Land dialog's Garmin row; null when there is no client or no key. */
+    val garmin: GarminFillController? = garminRuns?.let { GarminFillController(it, scope) }
+
+    val garminKeySet: StateFlow<Boolean> = settings.settings
+        .map { it.garminApiKey.isNotBlank() }
+        .stateIn(scope, SharingStarted.Lazily, false)
+
+    /** Runs from a few hours before Launch until now: Launch is often pressed after the run has started. */
+    fun fillFromGarmin() {
+        val g = garmin ?: return
+        scope.launch {
+            val sortie = sortieDao.get(sortieId) ?: return@launch
+            val anchor = sortie.launchedAt ?: System.currentTimeMillis()
+            g.find(anchor - LAUNCH_LOOKBACK_MILLIS, anchor, settingsStore.settings.first().distanceUnit)
+        }
+    }
+
+    fun pickGarmin(choice: GarminChoice) {
+        val g = garmin ?: return
+        scope.launch { g.pick(choice, settingsStore.settings.first().distanceUnit) }
+    }
+
+    fun clearGarmin() { garmin?.clear() }
 
     val state: StateFlow<InFlightState> = InFlightStates(db, settings).observe(sortieId)
         .stateIn(scope, SharingStarted.Lazily, InFlightState.Loading)
@@ -141,7 +174,7 @@ class InFlightViewModel(
                 message.value = null
                 scope.launch {
                     try {
-                        val queuedPlanId = missionManager.land(sortieId, entry.distance, entry.minutes)
+                        val queuedPlanId = missionManager.land(sortieId, entry.distance, entry.minutes, garmin?.linked)
                         if (queuedPlanId != null) enqueueQuietly(queuedPlanId)
                         leaveOnce(onDone)
                     } catch (e: CancellationException) {

@@ -256,6 +256,45 @@ class CoachPromptBuilderTest {
         )
     }
 
+    /** A run linked to a Garmin activity carries its heart rate; a typed-in run's line is unchanged. */
+    @Test
+    fun garminRunCarriesHeartRate() {
+        val prompt = CoachPromptBuilder.prompt(
+            flightPlan(
+                history = listOf(
+                    PromptHistorySortie(
+                        date = LocalDate.parse("2026-10-03"),
+                        type = SortieType.RUN,
+                        title = "Easy 5k",
+                        state = SortieState.LANDED,
+                        runDistance = 3.1,
+                        runMinutes = 28.0,
+                        averageHr = 152,
+                        maxHr = 171,
+                    ),
+                    PromptHistorySortie(
+                        date = LocalDate.parse("2026-10-01"),
+                        type = SortieType.RUN,
+                        title = "Treadmill",
+                        state = SortieState.LANDED,
+                        averageHr = 140,
+                    ),
+                )
+            )
+        )
+
+        assertEquals(
+            listOf(
+                "2026-10-03 RUN \"Easy 5k\" — landed",
+                "  run: 3.1 mi in 28 min, avg HR 152, max HR 171",
+                "",
+                "2026-10-01 RUN \"Treadmill\" — landed",
+                "  run: avg HR 140",
+            ),
+            historyLines(prompt),
+        )
+    }
+
     /** A scrubbed sortie is marked as scrubbed and carries the reason it was scrubbed. */
     @Test
     fun scrubbedSortieShowsItsReason() {

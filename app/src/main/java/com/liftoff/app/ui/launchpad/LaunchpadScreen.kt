@@ -31,12 +31,14 @@ import com.liftoff.app.data.*
 import com.liftoff.app.domain.CoachStatus
 import com.liftoff.app.domain.SortieGenerationStatus
 import com.liftoff.app.ui.PlaceholderScreen
+import com.liftoff.app.ui.inflight.RunLandDialog
 import com.liftoff.app.ui.inflight.ScrubDialog
 import com.liftoff.app.ui.sortie.FlightPlanSection
 import com.liftoff.app.ui.sortie.deriveChips
 import com.liftoff.app.ui.sortie.formatWeekDate
 import com.liftoff.app.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun LaunchpadScreen(
@@ -67,6 +69,8 @@ internal fun launchpadViewModel(
         queueGeneration = { id -> container.generationEnqueuer().enqueue(id) },
         cancelGeneration = { id -> container.generationCanceller().cancel(id) },
         actionScope = actionScope,
+        garminRuns = container.garminRuns,
+        garminKeySet = container.settingsStore.settings.map { it.garminApiKey.isNotBlank() },
     )
 
 /** The screen body, apart from AppContainer so a test can render it on its own view model. */
@@ -76,6 +80,7 @@ internal fun LaunchpadContent(
     onOpenInFlight: (Long) -> Unit,
 ) {
     val s by viewModel.state.collectAsState()
+    val garminKeySet by viewModel.garminKeySet.collectAsState()
 
     // Keyed on the PENDING card's sortieId, so the reveal resets with the sortie and not with the status line.
     val pendingSortieId = (s as? LaunchpadState.Pending)?.sortieId
@@ -118,6 +123,9 @@ internal fun LaunchpadContent(
                 onStartNextWeek = { viewModel.startNextWeek() },
                 rhoSessionRevealed = rhoSessionRevealed,
                 onRevealRhoSession = { rhoSessionRevealed = true },
+                onLandFromGarmin = if (viewModel.garmin != null && garminKeySet) {
+                    { viewModel.openLandFromGarmin() }
+                } else null,
             )
         },
     )
@@ -141,6 +149,25 @@ internal fun LaunchpadContent(
             sortieNumber = sortieIndex + 1,
             onConfirm = { viewModel.confirmScrub(it) },
             onDismiss = { viewModel.cancelScrub() },
+        )
+    }
+
+    // Land from Garmin: a run done without Launch, landed with the Garmin run's numbers.
+    val garminState = s
+    val garminController = viewModel.garmin
+    if (garminState is LaunchpadState.Planned && viewModel.landingFromGarmin && garminController != null) {
+        val fill by garminController.view.collectAsState()
+        RunLandDialog(
+            sortieNumber = garminState.sortieIndex + 1,
+            distanceUnit = garminState.distanceUnit,
+            errors = viewModel.garminLandErrors,
+            onLand = { distance, minutes, seconds -> viewModel.landFromGarmin(distance, minutes, seconds) },
+            onDismiss = { viewModel.cancelLandFromGarmin() },
+            garmin = fill,
+            onFillFromGarmin = { viewModel.openLandFromGarmin() },
+            onPickGarmin = { viewModel.pickGarmin(it) },
+            onClearGarmin = { viewModel.clearGarmin() },
+            fromGarminOnly = true,
         )
     }
 
@@ -365,6 +392,7 @@ private fun ActionButtons(
     onStartNextWeek: () -> Unit = {},
     rhoSessionRevealed: Boolean = false,
     onRevealRhoSession: () -> Unit = {},
+    onLandFromGarmin: (() -> Unit)? = null,
 ) {
     Column(
         modifier = Modifier
@@ -382,7 +410,7 @@ private fun ActionButtons(
                 onRetry,
                 onContinueWithoutOutline,
             )
-            is LaunchpadState.Planned -> PlannedActions(state, onLaunch, onRequestScrub, onRegenerate, onSwap)
+            is LaunchpadState.Planned -> PlannedActions(state, onLaunch, onRequestScrub, onRegenerate, onSwap, onLandFromGarmin)
             is LaunchpadState.Pending -> PendingActions(
                 state, onRequestScrub, onRefly, onRegenerate, onSwap, rhoSessionRevealed, onRevealRhoSession,
             )
@@ -502,6 +530,7 @@ private fun PlannedActions(
     onRequestScrub: () -> Unit,
     onRegenerate: () -> Unit,
     onSwap: () -> Unit,
+    onLandFromGarmin: (() -> Unit)? = null,
 ) {
     PrimaryButton(
         text = "Launch",
@@ -510,6 +539,11 @@ private fun PlannedActions(
         iconAtEnd = true,
     )
     Spacer(Modifier.height(12.dp))
+    // A run already done with the watch, never launched here: land it straight from Garmin.
+    if (planned.sortieType == SortieType.RUN && onLandFromGarmin != null) {
+        UnderlinedTextButton(text = "Land from Garmin", onClick = onLandFromGarmin)
+        Spacer(Modifier.height(12.dp))
+    }
     // An unavailable Regenerate is absent, not dimmed — the rule PendingActions already follows.
     if (planned.regenerateAvailable) {
         Row(

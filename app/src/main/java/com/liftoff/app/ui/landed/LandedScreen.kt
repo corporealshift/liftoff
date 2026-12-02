@@ -256,6 +256,10 @@ private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit) {
         BigValue(label = "DISTANCE", value = detail.recordedDistance ?: "—", modifier = Modifier.weight(1f))
         BigValue(label = "TIME", value = detail.recordedDuration ?: "—", modifier = Modifier.weight(1f))
     }
+    detail.garminLine?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(text = it, style = LiftoffType.note().copy(color = Muted))
+    }
     Spacer(Modifier.height(20.dp))
 
     SortieNoteSection(note = detail.sortieNote, onSave = onSaveNote)

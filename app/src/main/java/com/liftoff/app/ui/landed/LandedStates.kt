@@ -45,7 +45,9 @@ class LandedStates(
                     db.missionDao().get(sortie.missionId),
                     weightUnit,
                     distanceUnit,
-                    zone()
+                    zone(),
+                    // Linked once, at Land, and never changed after: a read here is enough.
+                    db.garminActivityDao().getForSortie(sortieId),
                 )
             }
             .flowOn(Dispatchers.IO)

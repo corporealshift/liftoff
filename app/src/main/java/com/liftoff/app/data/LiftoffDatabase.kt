@@ -12,9 +12,10 @@ import androidx.room.*
         FlightPlan::class,
         PlannedExercise::class,
         PlannedSet::class,
-        RunSegment::class
+        RunSegment::class,
+        GarminActivity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -27,4 +28,5 @@ abstract class LiftoffDatabase : RoomDatabase() {
     abstract fun missionDao(): MissionDao
     abstract fun sortieDao(): SortieDao
     abstract fun flightPlanDao(): FlightPlanDao
+    abstract fun garminActivityDao(): GarminActivityDao
 }

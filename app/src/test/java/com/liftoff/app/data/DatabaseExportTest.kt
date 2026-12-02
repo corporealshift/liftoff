@@ -159,7 +159,7 @@ class DatabaseExportTest {
         // Read the database's own version here rather than trusting the export's arithmetic.
         val databaseVersion = db.openHelper.readableDatabase.version
         assertEquals(databaseVersion, header.int("schema_version"))
-        assertEquals(1, databaseVersion)
+        assertEquals(2, databaseVersion)
         assertEquals(clock.millis(), header.long("exported_at"))
 
         val mission = file.onlyRow("missions")
@@ -291,7 +291,7 @@ class DatabaseExportTest {
 
         val TABLE_KEYS = setOf(
             "header", "missions", "sorties", "flight_plans", "planned_exercises",
-            "planned_sets", "run_segments", "exercises", "generations", "equipment"
+            "planned_sets", "run_segments", "exercises", "generations", "equipment", "garmin_activities"
         )
 
         val SNAKE_CASE = Regex("^[a-z][a-z0-9]*(_[a-z0-9]+)*$")

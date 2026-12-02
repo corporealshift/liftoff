@@ -117,6 +117,7 @@ fun LiftoffShell() {
                 missionManager = container.missionManager,
                 // The container builds the check from the settings as they are stored at the moment of the tap.
                 checkDaemon = { container.daemonConnectionCheck().check() },
+                testGarmin = { container.garminRuns.test() },
                 onBack = {
                     navigated = true
                     nav = nav.back() ?: nav

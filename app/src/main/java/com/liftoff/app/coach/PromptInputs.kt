@@ -87,6 +87,9 @@ data class PromptHistorySortie(
     val notes: String? = null,
     val runDistance: Double? = null,
     val runMinutes: Double? = null,
+    /** Beats per minute, from a linked Garmin run. */
+    val averageHr: Int? = null,
+    val maxHr: Int? = null,
 )
 
 /**

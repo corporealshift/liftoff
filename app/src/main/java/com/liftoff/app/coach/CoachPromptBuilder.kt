@@ -172,12 +172,20 @@ object CoachPromptBuilder {
 
     /** Plan decision 8: distance and duration are a run's only actuals; segments are planned values. */
     private fun runLine(sortie: PromptHistorySortie, profile: PromptProfile): String? {
-        if (sortie.runDistance == null && sortie.runMinutes == null) return null
         val parts = listOfNotNull(
             sortie.runDistance?.let { "${number(it)} ${word(profile.distanceUnit)}" },
             sortie.runMinutes?.let { recordedDuration(it) },
         )
-        return "  run: " + parts.joinToString(separator = " in ")
+        // Heart rate comes only from a linked Garmin run; a run without one reads exactly as before.
+        val heart = listOfNotNull(
+            sortie.averageHr?.let { "avg HR $it" },
+            sortie.maxHr?.let { "max HR $it" },
+        )
+        if (parts.isEmpty() && heart.isEmpty()) return null
+        val effort = parts.joinToString(separator = " in ")
+        return "  run: " + listOf(effort, heart.joinToString(separator = ", "))
+            .filter { it.isNotEmpty() }
+            .joinToString(separator = ", ")
     }
 
     /**

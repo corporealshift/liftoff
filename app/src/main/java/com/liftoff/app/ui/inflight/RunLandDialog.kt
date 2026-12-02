@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,9 +24,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.liftoff.app.settings.DistanceUnit
+import com.liftoff.app.ui.garmin.GarminChoice
+import com.liftoff.app.ui.garmin.GarminFill
 import com.liftoff.app.ui.control.LabeledTextField
 import com.liftoff.app.ui.theme.CardShape
 import com.liftoff.app.ui.theme.Ink
+import com.liftoff.app.ui.theme.Muted
+import com.liftoff.app.ui.theme.Red
 import com.liftoff.app.ui.theme.LiftoffType
 import com.liftoff.app.ui.theme.Paper
 import com.liftoff.app.ui.theme.PrimaryButton
@@ -43,6 +48,11 @@ internal fun RunLandDialog(
     errors: RunEntry.Invalid?,
     onLand: (distance: String, minutes: String, seconds: String) -> Unit,
     onDismiss: () -> Unit,
+    garmin: GarminFill? = null,
+    onFillFromGarmin: () -> Unit = {},
+    onPickGarmin: (GarminChoice) -> Unit = {},
+    onClearGarmin: () -> Unit = {},
+    fromGarminOnly: Boolean = false,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         RunLandDialogContent(
@@ -51,11 +61,20 @@ internal fun RunLandDialog(
             errors = errors,
             onLand = onLand,
             onDismiss = onDismiss,
+            garmin = garmin,
+            onFillFromGarmin = onFillFromGarmin,
+            onPickGarmin = onPickGarmin,
+            onClearGarmin = onClearGarmin,
+            fromGarminOnly = fromGarminOnly,
         )
     }
 }
 
-/** Each field is remembered blank, so all three start empty every time the card enters composition. */
+/**
+ * Each field is remembered blank, so all three start empty every time the card enters composition. [garmin] is
+ * null when no Garmin key is set, and the Garmin row is then absent. [fromGarminOnly] is the Launchpad's
+ * "Land from Garmin": the sortie was never launched, so it lands only with a Garmin run linked.
+ */
 @Composable
 internal fun RunLandDialogContent(
     sortieNumber: Int,
@@ -63,10 +82,25 @@ internal fun RunLandDialogContent(
     errors: RunEntry.Invalid?,
     onLand: (distance: String, minutes: String, seconds: String) -> Unit,
     onDismiss: () -> Unit,
+    garmin: GarminFill? = null,
+    onFillFromGarmin: () -> Unit = {},
+    onPickGarmin: (GarminChoice) -> Unit = {},
+    onClearGarmin: () -> Unit = {},
+    fromGarminOnly: Boolean = false,
 ) {
     var distance by remember { mutableStateOf("") }
     var minutes by remember { mutableStateOf("") }
     var seconds by remember { mutableStateOf("") }
+
+    // A newly linked run fills the fields once; the owner can still edit or clear them afterwards.
+    val linked = garmin as? GarminFill.Linked
+    LaunchedEffect(linked?.activity?.activityId) {
+        if (linked != null) {
+            distance = linked.prefill.distance
+            minutes = linked.prefill.minutes
+            seconds = linked.prefill.seconds
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -76,11 +110,15 @@ internal fun RunLandDialogContent(
             .padding(16.dp),
     ) {
         Text(
-            text = "Land sortie $sortieNumber?",
+            text = if (fromGarminOnly) "Land sortie $sortieNumber from Garmin?" else "Land sortie $sortieNumber?",
             style = LiftoffType.cardTitle(),
             color = Ink,
             modifier = Modifier.padding(bottom = 16.dp),
         )
+        if (garmin != null) {
+            GarminRow(garmin, onFillFromGarmin, onPickGarmin, onClearGarmin)
+            Spacer(Modifier.height(12.dp))
+        }
         LabeledTextField(
             label = "Distance (${distanceUnitWord(distanceUnit)})",
             value = distance,
@@ -124,7 +162,8 @@ internal fun RunLandDialogContent(
             PrimaryButton(
                 text = "Land",
                 height = 48.dp,
-                onClick = { onLand(distance, minutes, seconds) },
+                // From the Launchpad there is nothing to land without a linked run.
+                onClick = { if (!fromGarminOnly || linked != null) onLand(distance, minutes, seconds) },
                 modifier = Modifier.weight(1f),
             )
             UnderlinedTextButton(
@@ -132,6 +171,36 @@ internal fun RunLandDialogContent(
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
+        }
+    }
+}
+
+/** Fill from Garmin, its progress, the runs to pick from, or the run that is linked. */
+@Composable
+private fun GarminRow(
+    garmin: GarminFill,
+    onFill: () -> Unit,
+    onPick: (GarminChoice) -> Unit,
+    onClear: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when (garmin) {
+            GarminFill.Idle -> UnderlinedTextButton(text = "Fill from Garmin", onClick = onFill)
+            GarminFill.Loading -> Text("Asking Garmin…", style = LiftoffType.note(), color = Muted)
+            is GarminFill.Choose -> {
+                Text("Which run?", style = LiftoffType.note(), color = Ink)
+                garmin.choices.forEach { choice ->
+                    UnderlinedTextButton(text = choice.label, onClick = { onPick(choice) })
+                }
+            }
+            is GarminFill.Linked -> {
+                Text("From Garmin: ${garmin.label}", style = LiftoffType.note(), color = Ink)
+                UnderlinedTextButton(text = "Unlink", onClick = onClear)
+            }
+            is GarminFill.Failed -> {
+                Text(garmin.message, style = LiftoffType.note(), color = Red)
+                UnderlinedTextButton(text = "Try again", onClick = onFill)
+            }
         }
     }
 }

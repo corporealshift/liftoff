@@ -1,0 +1,19 @@
+{
+  "activityId": 21480011001,
+  "activityName": "Morning Run",
+  "activityTypeDTO": {"typeId": 1, "typeKey": "running", "parentTypeId": 17},
+  "summaryDTO": {
+    "startTimeLocal": "2026-11-30T07:12:04.0",
+    "startTimeGMT": "2026-11-30T13:12:04.0",
+    "distance": 5126.4,
+    "duration": 1835.2,
+    "movingDuration": 1820.0,
+    "elapsedDuration": 1902.0,
+    "averageHR": 151.6,
+    "maxHR": 171.0,
+    "minHR": 98.0
+  },
+  "splitSummaries": [
+    {"splitType": "INTERVAL_ACTIVE", "noOfSplits": 1, "distance": 5126.4, "duration": 1835.2, "averageHR": 151.6}
+  ]
+}

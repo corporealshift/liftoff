@@ -33,7 +33,8 @@ suspend fun exportDatabase(
             runSegments = db.flightPlanDao().getAllRunSegments().map { it.toBackup() },
             exercises = db.exerciseDao().getAll().map { it.toBackup() },
             generations = db.generationDao().getAll().map { it.toBackup() },
-            equipment = db.equipmentDao().getAll().map { it.toBackup() }
+            equipment = db.equipmentDao().getAll().map { it.toBackup() },
+            garminActivities = db.garminActivityDao().getAll().map { it.toBackup() }
         )
     }
     val text = BACKUP_JSON.encodeToString(BackupDocument.serializer(), document)
@@ -41,8 +42,11 @@ suspend fun exportDatabase(
     out.flush()
 }
 
-/** Indented, one key per line. Decoding tolerance belongs to import, not here. */
-private val BACKUP_JSON = Json { prettyPrint = true }
+/**
+ * Indented, one key per line. Decoding tolerance belongs to import, not here. Defaults are written so every
+ * table has its array even when empty: `garmin_activities` defaults to empty only for reading older files.
+ */
+private val BACKUP_JSON = Json { prettyPrint = true; encodeDefaults = true }
 
 /**
  * The version the database is actually at. Room's `@Database` annotation has CLASS retention, so it
@@ -149,4 +153,31 @@ private fun Equipment.toBackup() = BackupEquipment(
     name = name,
     notes = notes,
     active = active
+)
+
+private fun GarminActivity.toBackup() = BackupGarminActivity(
+    id = id,
+    sortieId = sortieId,
+    activityId = activityId,
+    activityName = activityName,
+    activityType = activityType,
+    startedAt = startedAt,
+    distanceMeters = distanceMeters,
+    durationSeconds = durationSeconds,
+    movingDurationSeconds = movingDurationSeconds,
+    elapsedDurationSeconds = elapsedDurationSeconds,
+    averageHr = averageHr,
+    maxHr = maxHr,
+    calories = calories,
+    elevationGainMeters = elevationGainMeters,
+    elevationLossMeters = elevationLossMeters,
+    averageSpeed = averageSpeed,
+    averageCadence = averageCadence,
+    startLatitude = startLatitude,
+    startLongitude = startLongitude,
+    endLatitude = endLatitude,
+    endLongitude = endLongitude,
+    summaryJson = summaryJson,
+    detailJson = detailJson,
+    importedAt = importedAt
 )

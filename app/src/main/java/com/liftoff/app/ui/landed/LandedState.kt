@@ -1,6 +1,7 @@
 package com.liftoff.app.ui.landed
 
 import com.liftoff.app.data.FlightPlanDetail
+import com.liftoff.app.data.GarminActivity
 import com.liftoff.app.data.LiftoffDatabase
 import com.liftoff.app.data.Mission
 import com.liftoff.app.data.PlannedExerciseDetail
@@ -21,6 +22,7 @@ import com.liftoff.app.ui.sortie.formatWeekDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 sealed interface LandedHistoryState {
     object Loading : LandedHistoryState
@@ -143,6 +145,8 @@ sealed interface LandedDetail {
         val recordedDuration: String?,
         val planNote: String?,
         val sortieNote: String?,
+        /** "From Garmin" and what the linked run adds; null when the run was typed in. */
+        val garminLine: String? = null,
     ) : LandedDetail
 
     data class Scrubbed(
@@ -188,6 +192,7 @@ fun deriveLandedDetail(
     weightUnit: WeightUnit,
     distanceUnit: DistanceUnit,
     zone: ZoneId,
+    garmin: GarminActivity? = null,
 ): LandedDetail {
     val sortieNumber = sortie.index + 1
     val typeWord = if (sortie.type == SortieType.RUN) "Run" else "Lift"
@@ -246,6 +251,7 @@ fun deriveLandedDetail(
             recordedDuration = sortie.runMinutes?.let { formatRecordedDuration(it) },
             planNote = planNote,
             sortieNote = sortie.notes,
+            garminLine = garmin?.let(::garminLine),
         )
     }
 
@@ -327,3 +333,11 @@ private fun landedDateLabel(sortie: Sortie, mission: Mission?, zone: ZoneId): St
     (sortie.landedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         ?: sortie.launchedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         ?: mission?.weekStart)?.let(::formatWeekDate)
+
+/** The landed run's Garmin extras on one line: `From Garmin · avg HR 152 · max HR 171`. */
+internal fun garminLine(garmin: GarminActivity): String =
+    listOfNotNull(
+        "From Garmin",
+        garmin.averageHr?.let { "avg HR ${it.roundToInt()}" },
+        garmin.maxHr?.let { "max HR ${it.roundToInt()}" },
+    ).joinToString(" \u00b7 ")

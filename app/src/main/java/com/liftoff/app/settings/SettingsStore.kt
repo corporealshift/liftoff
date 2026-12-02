@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -22,6 +23,8 @@ internal object SettingsKeys {
     val GENERATE_RUN_PLANS = booleanPreferencesKey("generate_run_plans")
     val OBJECTIVES = stringPreferencesKey("objectives")
     val CONSTRAINTS = stringPreferencesKey("constraints")
+    val GARMIN_API_KEY = stringPreferencesKey("garmin_api_key")
+    val GARMIN_LAST_SUCCESS_AT = longPreferencesKey("garmin_last_success_at")
 }
 
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
@@ -39,7 +42,9 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             historyWindowDays = prefs[SettingsKeys.HISTORY_WINDOW_DAYS] ?: 28,
             generateRunPlans = prefs[SettingsKeys.GENERATE_RUN_PLANS] ?: false,
             objectives = prefs[SettingsKeys.OBJECTIVES] ?: "",
-            constraints = prefs[SettingsKeys.CONSTRAINTS] ?: ""
+            constraints = prefs[SettingsKeys.CONSTRAINTS] ?: "",
+            garminApiKey = prefs[SettingsKeys.GARMIN_API_KEY] ?: "",
+            garminLastSuccessAt = prefs[SettingsKeys.GARMIN_LAST_SUCCESS_AT]
         )
     }
 
@@ -95,5 +100,17 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
 
     suspend fun setConstraints(value: String) {
         dataStore.edit { it[SettingsKeys.CONSTRAINTS] = value }
+    }
+
+    /** A new key forgets the old key's last success, so the time shown is always this key's. */
+    suspend fun setGarminApiKey(value: String) {
+        dataStore.edit {
+            if (it[SettingsKeys.GARMIN_API_KEY] != value) it.remove(SettingsKeys.GARMIN_LAST_SUCCESS_AT)
+            it[SettingsKeys.GARMIN_API_KEY] = value
+        }
+    }
+
+    suspend fun setGarminLastSuccessAt(value: Long) {
+        dataStore.edit { it[SettingsKeys.GARMIN_LAST_SUCCESS_AT] = value }
     }
 }

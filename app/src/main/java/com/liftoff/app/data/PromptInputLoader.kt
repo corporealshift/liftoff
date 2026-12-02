@@ -15,6 +15,7 @@ import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 /**
  * §7.2's gathering step: the Room + settings reads that turn one Mission (and one of its sorties)
@@ -125,6 +126,7 @@ class PromptInputLoader(
         date: LocalDate,
     ): PromptHistorySortie {
         val detail = db.flightPlanDao().getPlan(sortie.id)
+        val garmin = db.garminActivityDao().getForSortie(sortie.id)
         return PromptHistorySortie(
             date = date,
             type = sortie.type,
@@ -142,6 +144,8 @@ class PromptInputLoader(
             notes = sortie.notes?.takeIf { it.isNotBlank() },
             runDistance = sortie.runDistance,
             runMinutes = sortie.runMinutes,
+            averageHr = garmin?.averageHr?.roundToInt(),
+            maxHr = garmin?.maxHr?.roundToInt(),
         )
     }
 

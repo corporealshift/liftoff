@@ -23,6 +23,8 @@ data class BackupDocument(
     @SerialName("exercises") val exercises: List<BackupExercise>,
     @SerialName("generations") val generations: List<BackupGeneration>,
     @SerialName("equipment") val equipment: List<BackupEquipment>,
+    /** Absent from files written before Garmin import (schema 1), which read as none. */
+    @SerialName("garmin_activities") val garminActivities: List<BackupGarminActivity> = emptyList(),
 )
 
 /** Bump this when the file's shape changes; import refuses a format version it does not know. */
@@ -150,4 +152,33 @@ data class BackupEquipment(
     @SerialName("name") val name: String,
     @SerialName("notes") val notes: String,
     @SerialName("active") val active: Boolean,
+)
+
+/** Garmin's own units, as stored: meters, seconds, meters per second. The API key is never in a backup. */
+@Serializable
+data class BackupGarminActivity(
+    @SerialName("id") val id: Long,
+    @SerialName("sortie_id") val sortieId: Long,
+    @SerialName("activity_id") val activityId: Long,
+    @SerialName("activity_name") val activityName: String?,
+    @SerialName("activity_type") val activityType: String?,
+    @SerialName("started_at") val startedAt: Long,
+    @SerialName("distance_meters") val distanceMeters: Double?,
+    @SerialName("duration_seconds") val durationSeconds: Double?,
+    @SerialName("moving_duration_seconds") val movingDurationSeconds: Double?,
+    @SerialName("elapsed_duration_seconds") val elapsedDurationSeconds: Double?,
+    @SerialName("average_hr") val averageHr: Double?,
+    @SerialName("max_hr") val maxHr: Double?,
+    @SerialName("calories") val calories: Double?,
+    @SerialName("elevation_gain_meters") val elevationGainMeters: Double?,
+    @SerialName("elevation_loss_meters") val elevationLossMeters: Double?,
+    @SerialName("average_speed") val averageSpeed: Double?,
+    @SerialName("average_cadence") val averageCadence: Double?,
+    @SerialName("start_latitude") val startLatitude: Double?,
+    @SerialName("start_longitude") val startLongitude: Double?,
+    @SerialName("end_latitude") val endLatitude: Double?,
+    @SerialName("end_longitude") val endLongitude: Double?,
+    @SerialName("summary_json") val summaryJson: String,
+    @SerialName("detail_json") val detailJson: String?,
+    @SerialName("imported_at") val importedAt: Long,
 )
