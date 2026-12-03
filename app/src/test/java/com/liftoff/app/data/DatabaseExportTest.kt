@@ -159,7 +159,7 @@ class DatabaseExportTest {
         // Read the database's own version here rather than trusting the export's arithmetic.
         val databaseVersion = db.openHelper.readableDatabase.version
         assertEquals(databaseVersion, header.int("schema_version"))
-        assertEquals(2, databaseVersion)
+        assertEquals(3, databaseVersion)
         assertEquals(clock.millis(), header.long("exported_at"))
 
         val mission = file.onlyRow("missions")

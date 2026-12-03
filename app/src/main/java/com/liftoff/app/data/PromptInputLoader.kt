@@ -16,6 +16,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.roundToInt
+import com.liftoff.app.garmin.FitRun
+import com.liftoff.app.garmin.splitsOf
+import com.liftoff.app.settings.DistanceUnit
 
 /**
  * §7.2's gathering step: the Room + settings reads that turn one Mission (and one of its sorties)
@@ -64,7 +67,7 @@ class PromptInputLoader(
             equipment = db.equipmentDao().observeActive().first()
                 .map { PromptEquipment(key = it.key, name = it.name, notes = it.notes) },
             week = weekOf(mission),
-            history = historyOf(today, historyWindowDays ?: settings.historyWindowDays),
+            history = historyOf(today, historyWindowDays ?: settings.historyWindowDays, settings.distanceUnit),
             sortieIndex = sortieIndex,
         )
     }
@@ -87,7 +90,11 @@ class PromptInputLoader(
         )
     }
 
-    private suspend fun historyOf(today: LocalDate, windowDays: Int): List<PromptHistorySortie> {
+    private suspend fun historyOf(
+        today: LocalDate,
+        windowDays: Int,
+        distanceUnit: DistanceUnit,
+    ): List<PromptHistorySortie> {
         val finished = db.sortieDao().getFinishedNewestFirst()
         if (finished.isEmpty()) return emptyList()
         val missions = db.missionDao().getByIds(finished.map { it.missionId }.distinct()).associateBy { it.id }
@@ -106,7 +113,7 @@ class PromptInputLoader(
                     .thenByDescending { it.second.weekStart }
                     .thenByDescending { it.first.index }
             )
-            .map { (sortie, _, date) -> historySortieOf(sortie, date) }
+            .map { (sortie, _, date) -> historySortieOf(sortie, date, distanceUnit) }
     }
 
     /**
@@ -124,6 +131,7 @@ class PromptInputLoader(
     private suspend fun historySortieOf(
         sortie: Sortie,
         date: LocalDate,
+        distanceUnit: DistanceUnit,
     ): PromptHistorySortie {
         val detail = db.flightPlanDao().getPlan(sortie.id)
         val garmin = db.garminActivityDao().getForSortie(sortie.id)
@@ -146,6 +154,9 @@ class PromptInputLoader(
             runMinutes = sortie.runMinutes,
             averageHr = garmin?.averageHr?.roundToInt(),
             maxHr = garmin?.maxHr?.roundToInt(),
+            splitPaces = garmin?.fitFile?.let { FitRun.parse(it.bytes) }?.let { run ->
+                splitsOf(run.track, distanceUnit).filter { it.distance >= 0.995 }.map { it.pace.roundToInt() }
+            }.orEmpty(),
         )
     }
 

@@ -50,7 +50,7 @@ class MigrationTest {
 
     @Test
     fun migrate1To2KeepsRowsAndAddsGarminTable() {
-        createVersion1WithARun()
+        createVersionWithARun()
 
         val room = Room.databaseBuilder(context, LiftoffDatabase::class.java, dbName)
             .addMigrations(*ALL_MIGRATIONS)
@@ -66,7 +66,7 @@ class MigrationTest {
                 assertEquals("felt good", run.notes)
                 assertEquals(1, room.missionDao().getAll().size)
                 assertEquals(0L, room.garminActivityDao().countAll())
-                assertEquals(2, room.openHelper.readableDatabase.version)
+                assertEquals(3, room.openHelper.readableDatabase.version)
             }
 
             val db = room.openHelper.writableDatabase
@@ -84,9 +84,34 @@ class MigrationTest {
         }
     }
 
-    /** The v1 tables exactly as Room created them, at user_version 1, with one landed run in them. */
-    private fun createVersion1WithARun() {
-        val schema = Json.parseToJsonElement(schemaFile(1).readText()).jsonObject["database"]!!.jsonObject
+    @Test
+    fun migrate2To3KeepsTheLinkedRunWithNoFitFile() {
+        createVersionWithARun(version = 2)
+        SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(dbName), null).use {
+            it.insertOrThrow("garmin_activity", null, garminRow(sortieId = 1, activityId = 99))
+        }
+
+        val room = Room.databaseBuilder(context, LiftoffDatabase::class.java, dbName)
+            .addMigrations(*ALL_MIGRATIONS)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            runBlocking {
+                val linked = room.garminActivityDao().getForSortie(1)!!
+                assertEquals(99L, linked.activityId)
+                assertEquals(null, linked.fitFile)
+                room.garminActivityDao().setFitFile(1, FitFile(byteArrayOf(1, 2, 3)))
+                assertTrue(room.garminActivityDao().getForSortie(1)!!.fitFile!!.bytes.contentEquals(byteArrayOf(1, 2, 3)))
+                assertEquals(3, room.openHelper.readableDatabase.version)
+            }
+        } finally {
+            room.close()
+        }
+    }
+
+    /** The tables of [version] exactly as Room created them, at that user_version, with one landed run in them. */
+    private fun createVersionWithARun(version: Int = 1) {
+        val schema = Json.parseToJsonElement(schemaFile(version).readText()).jsonObject["database"]!!.jsonObject
         val db = SQLiteDatabase.openOrCreateDatabase(context.getDatabasePath(dbName).apply { parentFile?.mkdirs() }, null)
         try {
             for (entity in schema["entities"]!!.jsonArray) {
@@ -104,7 +129,7 @@ class MigrationTest {
                     "scrubReason, notes, runDistance, runMinutes) VALUES (1, 1, 0, 'RUN', 'easy', NULL, 'LANDED', 10, 20, " +
                     "NULL, 'felt good', 3.1, 30.5)"
             )
-            db.version = 1
+            db.version = version
         } finally {
             db.close()
         }

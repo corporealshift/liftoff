@@ -179,5 +179,6 @@ private fun GarminActivity.toBackup() = BackupGarminActivity(
     endLongitude = endLongitude,
     summaryJson = summaryJson,
     detailJson = detailJson,
-    importedAt = importedAt
+    importedAt = importedAt,
+    fitFileBase64 = fitFile?.let { java.util.Base64.getEncoder().encodeToString(it.bytes) }
 )

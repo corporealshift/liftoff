@@ -90,6 +90,8 @@ data class PromptHistorySortie(
     /** Beats per minute, from a linked Garmin run. */
     val averageHr: Int? = null,
     val maxHr: Int? = null,
+    /** Seconds per whole mile or km, in order, from a linked Garmin run's track. */
+    val splitPaces: List<Int> = emptyList(),
 )
 
 /**

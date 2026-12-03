@@ -256,9 +256,9 @@ class CoachPromptBuilderTest {
         )
     }
 
-    /** A run linked to a Garmin activity carries its heart rate; a typed-in run's line is unchanged. */
+    /** A run linked to a Garmin activity carries its heart rate and splits; a typed-in run's line is unchanged. */
     @Test
-    fun garminRunCarriesHeartRate() {
+    fun garminRunCarriesHeartRateAndSplits() {
         val prompt = CoachPromptBuilder.prompt(
             flightPlan(
                 history = listOf(
@@ -271,6 +271,7 @@ class CoachPromptBuilderTest {
                         runMinutes = 28.0,
                         averageHr = 152,
                         maxHr = 171,
+                        splitPaces = listOf(517, 580, 568),
                     ),
                     PromptHistorySortie(
                         date = LocalDate.parse("2026-10-01"),
@@ -287,6 +288,7 @@ class CoachPromptBuilderTest {
             listOf(
                 "2026-10-03 RUN \"Easy 5k\" — landed",
                 "  run: 3.1 mi in 28 min, avg HR 152, max HR 171",
+                "  splits: 8:37, 9:40, 9:28 per mi",
                 "",
                 "2026-10-01 RUN \"Treadmill\" — landed",
                 "  run: avg HR 140",

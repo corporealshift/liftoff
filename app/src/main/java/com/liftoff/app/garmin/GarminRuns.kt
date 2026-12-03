@@ -1,5 +1,6 @@
 package com.liftoff.app.garmin
 
+import com.liftoff.app.data.FitFile
 import com.liftoff.app.data.GarminActivity
 import com.liftoff.app.settings.SettingsStore
 import kotlinx.coroutines.CancellationException
@@ -27,18 +28,30 @@ class GarminRuns(
     }
 
     /**
-     * The row to link. The single-activity reply (splits and all) is fetched now, so Land itself needs no
-     * network; if it can't be had, the run is still linked from its search item alone.
+     * The row to link. The single-activity reply and the FIT file (laps and route) are fetched now, so Land
+     * itself needs no network; if either can't be had, the run is still linked without it, and the landed run
+     * offers to fetch the FIT file again.
      */
     suspend fun toActivity(run: GarminRun): GarminActivity {
-        val detail = try {
-            client.activityJson(run.summary.activityId)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GarminException) {
-            null
-        }
-        return activityFor(run, detail, clock.millis())
+        val id = run.summary.activityId
+        val detail = orNull { client.activityJson(id) }
+        val fit = orNull { fitFile(id) }
+        return activityFor(run, detail, clock.millis()).copy(fitFile = fit)
+    }
+
+    /** A linked run's FIT file, for a row that was linked without one. Throws [GarminException]. */
+    suspend fun fitFile(activityId: Long): FitFile {
+        val bytes = client.activityFit(activityId)
+        settingsStore.setGarminLastSuccessAt(clock.millis())
+        return FitFile(bytes)
+    }
+
+    private suspend fun <T> orNull(fetch: suspend () -> T): T? = try {
+        fetch()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: GarminException) {
+        null
     }
 
     /** Mission Control's Test Garmin. */

@@ -868,6 +868,32 @@ Each milestone ends with the project gate passing.
 Changes made to this document after approval are listed here, newest first, and marked
 inline in the section they affect: what changed, when, and why.
 
+- **2026-12-03 — add: splits, plan against actual, and the pace map for a Garmin run (§6, §15,
+  amends 2026-12-02).** The owner asked whether the import could show if the plan's per-mile
+  targets were met, and to see the route as a pace heat map. Neither JSON reply carries laps
+  or a track (the Personal API answers 404 for splits), but the run's original FIT file does,
+  and the API serves it at `download-service/files/activity/{id}`, zipped. The decisions:
+  - **Keep the FIT file.** It is fetched with the rest at link time and stored whole on the
+    `GarminActivity` row (`fitFile`, schema v3, an `ALTER TABLE` migration), in keeping with
+    "all the data": laps, track and anything read later come from it, never from a second
+    store. A failed fetch still links the run; the landed run then offers "Get splits and
+    route from Garmin". The backup carries it as base64 (`fit_file_base64`).
+  - **Decoding** uses Garmin's own FIT Java SDK (`com.garmin:fit`, no runtime dependencies),
+    which also writes the synthetic FIT files the tests use, so no real route is committed.
+  - **Splits** are read off the track by the owner's distance unit rather than taken from the
+    watch's laps, so a km owner gets km splits from a watch lapping miles. Records more than
+    15 s apart are a pause, not running time. On a real run they agree with the laps to 1 s.
+  - **Plan against actual.** The plan's distance segments are laid end to end from the start
+    of the track; walk segments (no distance) have no actual, since the watch is started at the
+    run. The target is the pace the segment's text names (`9:10-9:20/mi`), else its minutes over
+    its distance with 10 s either side. Each shows the actual pace and "on pace" / "0:12 fast" /
+    "0:20 slow"; the words carry it, the color only backs them.
+  - **The map** is osmdroid on OpenStreetMap tiles (no API key), grayed, with the route drawn
+    in red (slower) through yellow to green (faster), the owner's choice, over the 5th to
+    95th percentile of 20 s smoothed pace, with a marker at each whole mile or km and a legend.
+    The splits table carries the same numbers as text.
+  - **The coach** sees each whole split's pace on a `splits:` line under the run.
+
 - **2026-12-02 — add: Garmin run import (§1 Non-goals, §6, §8, §15).** The owner wears a
   Garmin vivomove, and its runs reach Garmin Connect through the Garmin Connect phone app;
   typing their distance and time again at Land is busywork. This lifts the wearable non-goal

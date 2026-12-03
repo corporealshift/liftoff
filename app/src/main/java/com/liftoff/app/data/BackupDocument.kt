@@ -181,4 +181,6 @@ data class BackupGarminActivity(
     @SerialName("summary_json") val summaryJson: String,
     @SerialName("detail_json") val detailJson: String?,
     @SerialName("imported_at") val importedAt: Long,
+    /** The FIT file, base64. Absent from files written before schema 3, and null when it was never fetched. */
+    @SerialName("fit_file_base64") val fitFileBase64: String? = null,
 )

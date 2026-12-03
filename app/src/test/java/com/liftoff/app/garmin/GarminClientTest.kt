@@ -248,6 +248,41 @@ class GarminClientTest {
     }
 
     @Test
+    fun `the FIT file is downloaded and taken out of its zip`() = runBlocking {
+        val fit = fakeFit()
+        val zipped = java.io.ByteArrayOutputStream().also { out ->
+            java.util.zip.ZipOutputStream(out).use { zip ->
+                zip.putNextEntry(java.util.zip.ZipEntry("21480011001_ACTIVITY.fit"))
+                zip.write(fit)
+                zip.closeEntry()
+            }
+        }.toByteArray()
+        server.enqueue(tokenResponse())
+        server.enqueue(MockResponse().setBody(okio.Buffer().write(zipped)))
+
+        val bytes = client().activityFit(21480011001L)
+
+        take()
+        assertEquals("/download-service/files/activity/21480011001", take().path)
+        assertTrue(bytes.contentEquals(fit))
+    }
+
+    @Test
+    fun `a bare FIT body is kept and anything else is a bad response`() {
+        val fit = fakeFit()
+        assertTrue(GarminClient.fitBytes(fit).contentEquals(fit))
+        try {
+            GarminClient.fitBytes("<html>nope</html>".toByteArray())
+            fail("expected BadResponse")
+        } catch (e: GarminException.BadResponse) {
+            // expected
+        }
+    }
+
+    /** A FIT header with no records: enough for the client, which only checks the ".FIT" signature. */
+    private fun fakeFit() = byteArrayOf(14, 16, 0, 0, 0, 0, 0, 0, 46, 70, 73, 84, 0, 0)
+
+    @Test
     fun `a dropped connection is reported as unreachable`() = runBlocking {
         server.shutdown()
         try {

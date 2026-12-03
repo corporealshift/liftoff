@@ -27,5 +27,12 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
     }
 }
 
+/** v2 → v3: a linked run keeps its FIT file (DESIGN.md amendment 2026-12-03). Existing rows read as not fetched. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `garmin_activity` ADD COLUMN `fitFile` BLOB")
+    }
+}
+
 /** Every migration, oldest first; the app's builder and the migration test both use this list. */
-val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2)
+val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3)

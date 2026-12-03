@@ -15,7 +15,7 @@ import androidx.room.*
         RunSegment::class,
         GarminActivity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(Converters::class)

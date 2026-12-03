@@ -23,4 +23,10 @@ object Converters {
     @TypeConverter
     fun jsonToListString(jsonStr: String?): List<String>? =
         jsonStr?.let { json.decodeFromString(ListSerializer(String.serializer()), it) }
+
+    @TypeConverter
+    fun fitFileToBytes(file: FitFile?): ByteArray? = file?.bytes
+
+    @TypeConverter
+    fun bytesToFitFile(bytes: ByteArray?): FitFile? = bytes?.let(::FitFile)
 }

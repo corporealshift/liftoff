@@ -282,5 +282,6 @@ private fun BackupGarminActivity.toGarminActivity() = GarminActivity(
     endLongitude = endLongitude,
     summaryJson = summaryJson,
     detailJson = detailJson,
-    importedAt = importedAt
+    importedAt = importedAt,
+    fitFile = fitFileBase64?.let { FitFile(java.util.Base64.getDecoder().decode(it)) }
 )

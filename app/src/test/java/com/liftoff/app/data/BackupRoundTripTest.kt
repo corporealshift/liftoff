@@ -232,6 +232,7 @@ class BackupRoundTripTest {
                 startLongitude = -87.6298, endLatitude = null, endLongitude = null,
                 summaryJson = """{"activityId":21480011001,"trainingEffectLabel":"TEMPO"}""",
                 detailJson = """{"splitSummaries":[]}""", importedAt = millis("2026-01-02T07:30:00Z"),
+                fitFile = FitFile(byteArrayOf(14, 16, 0, 0, 1, 0, 0, 0, 46, 70, 73, 84)),
             )
         )
         val runPlan = seedPlan(

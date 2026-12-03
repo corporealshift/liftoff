@@ -58,7 +58,19 @@ data class GarminActivity(
     /** The single-activity reply (splits included), or null when it couldn't be fetched at import. */
     @ColumnInfo(name = "detailJson") val detailJson: String?,
     @ColumnInfo(name = "importedAt") val importedAt: Long,
+    /**
+     * The run's original FIT file (laps and GPS track), or null when it couldn't be fetched yet. Added in
+     * schema v3; the landed run offers to fetch it for a row that has none.
+     */
+    @ColumnInfo(name = "fitFile", typeAffinity = ColumnInfo.BLOB) val fitFile: FitFile? = null,
 )
+
+/** A FIT file's bytes, compared by content so a row read back equals the row written. */
+class FitFile(val bytes: ByteArray) {
+    override fun equals(other: Any?): Boolean = other is FitFile && bytes.contentEquals(other.bytes)
+    override fun hashCode(): Int = bytes.contentHashCode()
+    override fun toString(): String = "FitFile(${bytes.size} bytes)"
+}
 
 @Dao
 interface GarminActivityDao {
@@ -76,6 +88,9 @@ interface GarminActivityDao {
 
     @Query("SELECT * FROM garmin_activity WHERE activityId = :activityId")
     suspend fun getByActivityId(activityId: Long): GarminActivity?
+
+    @Query("UPDATE garmin_activity SET fitFile = :fitFile WHERE sortieId = :sortieId")
+    suspend fun setFitFile(sortieId: Long, fitFile: FitFile)
 
     @Query("SELECT activityId FROM garmin_activity")
     suspend fun linkedActivityIds(): List<Long>

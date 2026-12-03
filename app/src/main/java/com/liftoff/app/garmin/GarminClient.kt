@@ -16,10 +16,12 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.time.Clock
 import java.time.LocalDate
 import java.util.Base64
+import java.util.zip.ZipInputStream
 
 /**
  * Every way a Garmin call can fail, worded for the owner. No message ever carries the key or a token.
@@ -89,33 +91,48 @@ class GarminClient(
         getJson(url)
     }
 
-    private suspend fun getJson(url: HttpUrl): String = withContext(Dispatchers.IO) {
-        val first = bearer(forceNew = false)
-        val firstTry = execute(dataRequest(url, first))
-        val response = if (firstTry.code == 401) {
-            firstTry.close()
-            // A token can be revoked before it expires; one fresh token, one retry, then give up.
-            execute(dataRequest(url, bearer(forceNew = true)))
-        } else {
-            firstTry
-        }
-        response.use { r ->
-            when {
-                r.isSuccessful -> r.body?.string() ?: throw GarminException.BadResponse()
-                r.code == 401 || r.code == 403 -> {
-                    lock.withLock { token = null }
-                    throw GarminException.KeyRejected()
-                }
-                r.code == 429 -> throw GarminException.RateLimited(retryAfter(r))
-                else -> throw GarminException.Http(r.code)
-            }
-        }
+    /**
+     * The run's original FIT file, as the watch recorded it: its laps and GPS track are in no JSON reply.
+     * Garmin serves it zipped; the zip is opened here, so the bytes returned are the FIT file itself.
+     */
+    suspend fun activityFit(activityId: Long): ByteArray {
+        val url = baseUrl.newBuilder()
+            .addPathSegments("download-service/files/activity")
+            .addPathSegment(activityId.toString())
+            .build()
+        return fitBytes(get(url, accept = "*/*") { it.bytes() })
     }
 
-    private fun dataRequest(url: HttpUrl, bearer: String) = Request.Builder()
+    private suspend fun getJson(url: HttpUrl): String = get(url, accept = "application/json") { it.string() }
+
+    private suspend fun <T> get(url: HttpUrl, accept: String, read: (okhttp3.ResponseBody) -> T): T =
+        withContext(Dispatchers.IO) {
+            val first = bearer(forceNew = false)
+            val firstTry = execute(dataRequest(url, first, accept))
+            val response = if (firstTry.code == 401) {
+                firstTry.close()
+                // A token can be revoked before it expires; one fresh token, one retry, then give up.
+                execute(dataRequest(url, bearer(forceNew = true), accept))
+            } else {
+                firstTry
+            }
+            response.use { r ->
+                when {
+                    r.isSuccessful -> r.body?.let(read) ?: throw GarminException.BadResponse()
+                    r.code == 401 || r.code == 403 -> {
+                        lock.withLock { token = null }
+                        throw GarminException.KeyRejected()
+                    }
+                    r.code == 429 -> throw GarminException.RateLimited(retryAfter(r))
+                    else -> throw GarminException.Http(r.code)
+                }
+            }
+        }
+
+    private fun dataRequest(url: HttpUrl, bearer: String, accept: String) = Request.Builder()
         .url(url)
         .header("Authorization", "Bearer $bearer")
-        .header("Accept", "application/json")
+        .header("Accept", accept)
         .get()
         .build()
 
@@ -197,6 +214,33 @@ class GarminClient(
         } catch (e: SerializationException) {
             null
         }
+
+        /** A zip's first `.fit` entry, or the body itself when it is already a FIT file. */
+        internal fun fitBytes(body: ByteArray): ByteArray {
+            if (isFit(body)) return body
+            if (body.size < 4 || body[0] != 'P'.code.toByte() || body[1] != 'K'.code.toByte()) {
+                throw GarminException.BadResponse()
+            }
+            try {
+                ZipInputStream(ByteArrayInputStream(body)).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (!entry.isDirectory && entry.name.endsWith(".fit", ignoreCase = true)) {
+                            val bytes = zip.readBytes()
+                            if (isFit(bytes)) return bytes
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                throw GarminException.BadResponse()
+            }
+            throw GarminException.BadResponse()
+        }
+
+        /** A FIT file says ".FIT" at bytes 8..11 of its header. */
+        private fun isFit(b: ByteArray): Boolean =
+            b.size >= 12 && b[8] == '.'.code.toByte() && b[9] == 'F'.code.toByte() &&
+                b[10] == 'I'.code.toByte() && b[11] == 'T'.code.toByte()
 
         private fun retryAfter(r: Response): Long? = r.header("Retry-After")?.trim()?.toLongOrNull()
     }
