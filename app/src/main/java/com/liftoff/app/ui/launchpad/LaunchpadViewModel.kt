@@ -6,10 +6,20 @@ import androidx.compose.runtime.setValue
 import com.liftoff.app.data.ConfirmOutcome
 import com.liftoff.app.data.FlightPlanSource
 import com.liftoff.app.data.MissionManager
+import com.liftoff.app.data.SortieType
+import com.liftoff.app.garmin.GarminRuns
+import com.liftoff.app.ui.garmin.GarminChoice
+import com.liftoff.app.ui.garmin.GarminFill
+import com.liftoff.app.ui.garmin.GarminFillController
+import com.liftoff.app.ui.inflight.RunEntry
+import com.liftoff.app.ui.inflight.parseRunEntry
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,7 +44,77 @@ class LaunchpadViewModel(
      * owner just superseded running.
      */
     private val actionScope: CoroutineScope = scope,
+    /** Null leaves "Land from Garmin" out entirely, as in the tests that predate it. */
+    garminRuns: GarminRuns? = null,
+    garminKeySet: Flow<Boolean> = flowOf(false),
 ) {
+    // ── Land from Garmin ─────────────────────────────────────────────
+    // A run done without pressing Launch lands the current run sortie straight from Garmin.
+
+    val garmin: GarminFillController? = garminRuns?.let { GarminFillController(it, scope) }
+
+    val garminKeySet: StateFlow<Boolean> = garminKeySet.stateIn(scope, SharingStarted.Lazily, false)
+
+    var landingFromGarmin by mutableStateOf(false)
+        private set
+
+    var garminLandErrors by mutableStateOf<RunEntry.Invalid?>(null)
+        private set
+
+    /** Runs since the start of this sortie's week, newest first. */
+    fun openLandFromGarmin() {
+        val s = state.value as? LaunchpadState.Planned ?: return
+        val g = garmin ?: return
+        if (s.sortieType != SortieType.RUN) return
+        landingFromGarmin = true
+        garminLandErrors = null
+        scope.launch {
+            val sortie = db.sortieDao().get(s.sortieId) ?: return@launch
+            val weekStart = db.missionDao().get(sortie.missionId)?.weekStart ?: return@launch
+            val from = weekStart.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            g.find(from, System.currentTimeMillis(), s.distanceUnit)
+        }
+    }
+
+    fun pickGarmin(choice: GarminChoice) {
+        val s = state.value as? LaunchpadState.Planned ?: return
+        garmin?.pick(choice, s.distanceUnit)
+    }
+
+    fun clearGarmin() { garmin?.clear() }
+
+    fun cancelLandFromGarmin() {
+        landingFromGarmin = false
+        garminLandErrors = null
+        garmin?.clear()
+    }
+
+    /** Parsed like any run entry; nothing lands without a linked run, because the sortie was never launched. */
+    fun landFromGarmin(distanceText: String?, minutesText: String?, secondsText: String?) {
+        val s = state.value as? LaunchpadState.Planned ?: return
+        val g = garmin ?: return
+        val linked = g.linked ?: return
+        when (val entry = parseRunEntry(distanceText, minutesText, secondsText)) {
+            is RunEntry.Invalid -> garminLandErrors = entry
+            is RunEntry.Valid -> {
+                garminLandErrors = null
+                scope.launch {
+                    try {
+                        val landing = manager.landFromGarmin(s.sortieId, entry.distance, entry.minutes, linked)
+                        landing.queuedPlanId?.let { runCatching { queueGeneration(it) } }
+                        for (generationId in landing.supersededIds) {
+                            actionScope.launch { cancelGeneration(generationId) }
+                        }
+                        landingFromGarmin = false
+                        g.clear()
+                    } catch (e: IllegalStateException) {
+                        g.state.value = GarminFill.Failed(e.message ?: "Couldn't land this sortie.")
+                    }
+                }
+            }
+        }
+    }
+
     /** Scrub confirmation dialog state. The reason lives in the dialog, not here. */
     var scrubbing by mutableStateOf(false)
         private set

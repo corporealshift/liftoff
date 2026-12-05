@@ -50,6 +50,8 @@ import com.liftoff.app.ui.theme.Red
 import com.liftoff.app.ui.theme.Rule
 import com.liftoff.app.ui.theme.Sand
 import com.liftoff.app.ui.theme.Teal
+import com.liftoff.app.ui.theme.TealLight
+import com.liftoff.app.garmin.PaceVerdict
 import com.liftoff.app.ui.theme.TitleBlock
 import com.liftoff.app.ui.theme.UnderlinedTextButton
 
@@ -59,7 +61,7 @@ fun LandedScreen(
 ) {
     val scope = rememberCoroutineScope()
     val viewModel = remember(container) {
-        LandedViewModel(container.database, container.settingsStore, scope)
+        LandedViewModel(container.database, container.settingsStore, scope, container.garminRuns)
     }
 
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -80,6 +82,11 @@ fun LandedScreen(
             detail = detail,
             onSaveNote = { text -> viewModel.saveNote(sortieId, text) },
             onBack = { selectedSortieId = null },
+            fit = FitFetch(
+                running = viewModel.fetchingFit,
+                error = viewModel.fitError,
+                onFetch = { viewModel.fetchFit(sortieId) },
+            ),
         )
     } else {
         LandedHistoryContent(state = history, onSelect = { selectedSortieId = it })
@@ -150,6 +157,7 @@ private fun LandedDetailView(
     detail: LandedDetail,
     onSaveNote: (String) -> Unit,
     onBack: () -> Unit,
+    fit: FitFetch = FitFetch(running = false, error = null, onFetch = {}),
 ) {
     Column(
         modifier = Modifier
@@ -163,7 +171,7 @@ private fun LandedDetailView(
 
             is LandedDetail.Lift -> LiftRecord(detail = detail, onSaveNote = onSaveNote)
 
-            is LandedDetail.Run -> RunRecord(detail = detail, onSaveNote = onSaveNote)
+            is LandedDetail.Run -> RunRecord(detail = detail, onSaveNote = onSaveNote, fit = fit)
 
             is LandedDetail.Scrubbed -> ScrubbedRecord(detail = detail, onSaveNote = onSaveNote)
         }
@@ -199,8 +207,11 @@ private fun LiftRecord(detail: LandedDetail.Lift, onSaveNote: (String) -> Unit) 
     SortieNoteSection(note = detail.sortieNote, onSave = onSaveNote)
 }
 
+/** The landed run's "get splits and route" action, for a Garmin run linked without its FIT file. */
+private data class FitFetch(val running: Boolean, val error: String?, val onFetch: () -> Unit)
+
 @Composable
-private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit) {
+private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit, fit: FitFetch) {
     DetailHead(eyebrow = detail.eyebrow, title = detail.title, dateLabel = detail.dateLabel)
 
     val planNote = detail.planNote?.takeIf { it != detail.title }
@@ -219,7 +230,7 @@ private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit) {
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                detail.segments.forEach { segment ->
+                detail.segments.forEachIndexed { i, segment ->
                     Spacer(Modifier.height(10.dp))
                     val segmentDetail = segment.detail
                     Row(
@@ -239,6 +250,7 @@ private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit) {
                             )
                         }
                     }
+                    detail.segmentResults.getOrNull(i)?.let { SegmentResultLine(it) }
                 }
                 if (planNote != null) {
                     Spacer(Modifier.height(12.dp))
@@ -256,9 +268,83 @@ private fun RunRecord(detail: LandedDetail.Run, onSaveNote: (String) -> Unit) {
         BigValue(label = "DISTANCE", value = detail.recordedDistance ?: "—", modifier = Modifier.weight(1f))
         BigValue(label = "TIME", value = detail.recordedDuration ?: "—", modifier = Modifier.weight(1f))
     }
+    detail.garminLine?.let {
+        Spacer(Modifier.height(8.dp))
+        Text(text = it, style = LiftoffType.note().copy(color = Muted))
+    }
+    detail.route?.let { route ->
+        Spacer(Modifier.height(16.dp))
+        PaperCard(head = "ROUTE · PACE") { RouteMapView(route) }
+    }
+    if (detail.splits.isNotEmpty()) {
+        Spacer(Modifier.height(16.dp))
+        SplitsCard(detail.splits)
+    }
+    if (detail.fitMissing) {
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = if (fit.running) "Getting splits and route from Garmin…" else "Get splits and route from Garmin",
+            style = LiftoffType.textButton().copy(color = if (fit.running) Muted else Teal),
+            textDecoration = if (fit.running) null else TextDecoration.Underline,
+            modifier = if (fit.running) Modifier else Modifier.clickable(onClick = fit.onFetch),
+        )
+        fit.error?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(text = it, style = LiftoffType.note().copy(color = Red))
+        }
+    }
     Spacer(Modifier.height(20.dp))
 
     SortieNoteSection(note = detail.sortieNote, onSave = onSaveNote)
+}
+
+/** `8:36/mi` and a tag for how it sat against the plan: the tag's words carry it, the color only backs them. */
+@Composable
+private fun SegmentResultLine(result: SegmentResult) {
+    Row(
+        modifier = Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = "Ran ${result.actual}", style = LiftoffType.note().copy(color = Ink))
+        val label = result.verdictLabel
+        if (label != null) {
+            val tint = if (result.verdict == PaceVerdict.ON) TealLight else Mustard
+            Text(
+                text = label.uppercase(),
+                style = LiftoffType.barLabel().copy(color = Ink),
+                modifier = Modifier
+                    .background(tint, ButtonShape)
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SplitsCard(splits: List<SplitRow>) {
+    PaperCard(head = "SPLITS") {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            SplitLine("#", "TIME", "PACE", "HR", head = true)
+            splits.forEach { SplitLine(it.label, it.time, it.pace, it.heartRate ?: "—", head = false) }
+        }
+    }
+}
+
+@Composable
+private fun SplitLine(label: String, time: String, pace: String, hr: String, head: Boolean) {
+    val style = if (head) LiftoffType.barLabel().copy(color = Muted) else LiftoffType.note().copy(color = Ink)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, style = style, modifier = Modifier.weight(0.6f))
+        Text(text = time, style = style, modifier = Modifier.weight(1f))
+        Text(text = pace, style = style, modifier = Modifier.weight(1.2f))
+        Text(text = hr, style = style, modifier = Modifier.weight(0.6f))
+    }
 }
 
 @Composable

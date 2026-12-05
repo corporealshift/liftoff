@@ -5,6 +5,9 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import androidx.work.WorkManager
+import com.liftoff.app.data.ALL_MIGRATIONS
+import com.liftoff.app.garmin.GarminClient
+import com.liftoff.app.garmin.GarminRuns
 import com.liftoff.app.data.LiftoffDatabase
 import com.liftoff.app.rho.DaemonConnectionCheck
 import com.liftoff.app.rho.net.DaemonClient
@@ -13,6 +16,8 @@ import com.liftoff.app.settings.SettingsStore
 import com.liftoff.app.work.GenerationCanceller
 import com.liftoff.app.work.GenerationEnqueuer
 import kotlinx.coroutines.flow.first
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
@@ -24,11 +29,35 @@ class AppContainer(context: Context) {
     }
 
     val database: LiftoffDatabase by lazy {
-        Room.databaseBuilder(appContext, LiftoffDatabase::class.java, "liftoff.db").build()
+        Room.databaseBuilder(appContext, LiftoffDatabase::class.java, "liftoff.db")
+            .addMigrations(*ALL_MIGRATIONS)
+            .build()
     }
 
     val missionManager: com.liftoff.app.data.MissionManager by lazy {
         com.liftoff.app.data.MissionManager(database, settingsStore)
+    }
+
+    /**
+     * One Garmin client for the app's life, so its 24-hour token is reused across screens. The key is read per
+     * call, so a key changed in Mission Control applies to the next request.
+     */
+    private val garminClient: GarminClient by lazy {
+        GarminClient(
+            http = OkHttpClient.Builder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build(),
+            apiKey = { settingsStore.settings.first().garminApiKey },
+        )
+    }
+
+    val garminRuns: GarminRuns by lazy {
+        GarminRuns(
+            client = garminClient,
+            settingsStore = settingsStore,
+            linkedActivityIds = { missionManager.linkedGarminActivityIds() },
+        )
     }
 
     /**

@@ -126,7 +126,8 @@ private suspend fun emptinessOf(db: LiftoffDatabase): Emptiness {
         db.flightPlanDao().countPlans() +
         db.flightPlanDao().countPlannedExercises() +
         db.flightPlanDao().countPlannedSets() +
-        db.flightPlanDao().countRunSegments()
+        db.flightPlanDao().countRunSegments() +
+        db.garminActivityDao().countAll()
     if (rowsUnderneath != 0L) return Emptiness.Occupied
 
     val missions = db.missionDao().getAll()
@@ -139,8 +140,8 @@ private suspend fun emptinessOf(db: LiftoffDatabase): Emptiness {
 }
 
 /**
- * mission → exercise → equipment → sortie → flightPlan → plannedExercise → plannedSet → runSegment →
- * generation. plannedExercise needs both its flightPlan and its exercise row, and that FK has no cascade;
+ * mission → exercise → equipment → sortie → garminActivity → flightPlan → plannedExercise → plannedSet →
+ * runSegment → generation. plannedExercise needs both its flightPlan and its exercise row, and that FK has no cascade;
  * a generation names both a Mission and a sortie, so it comes last.
  */
 private suspend fun insertInForeignKeyOrder(db: LiftoffDatabase, document: BackupDocument) {
@@ -148,6 +149,7 @@ private suspend fun insertInForeignKeyOrder(db: LiftoffDatabase, document: Backu
     db.exerciseDao().insertAll(document.exercises.map { it.toExercise() })
     db.equipmentDao().insertAll(document.equipment.map { it.toEquipment() })
     db.sortieDao().insertAll(document.sorties.map { it.toSortie() })
+    db.garminActivityDao().insertAll(document.garminActivities.map { it.toGarminActivity() })
     db.flightPlanDao().insertAllPlans(document.flightPlans.map { it.toFlightPlan() })
     db.flightPlanDao().insertAllPlannedExercises(document.plannedExercises.map { it.toPlannedExercise() })
     db.flightPlanDao().insertAllPlannedSets(document.plannedSets.map { it.toPlannedSet() })
@@ -254,4 +256,32 @@ private fun BackupEquipment.toEquipment() = Equipment(
     name = name,
     notes = notes,
     active = active
+)
+
+private fun BackupGarminActivity.toGarminActivity() = GarminActivity(
+    id = id,
+    sortieId = sortieId,
+    activityId = activityId,
+    activityName = activityName,
+    activityType = activityType,
+    startedAt = startedAt,
+    distanceMeters = distanceMeters,
+    durationSeconds = durationSeconds,
+    movingDurationSeconds = movingDurationSeconds,
+    elapsedDurationSeconds = elapsedDurationSeconds,
+    averageHr = averageHr,
+    maxHr = maxHr,
+    calories = calories,
+    elevationGainMeters = elevationGainMeters,
+    elevationLossMeters = elevationLossMeters,
+    averageSpeed = averageSpeed,
+    averageCadence = averageCadence,
+    startLatitude = startLatitude,
+    startLongitude = startLongitude,
+    endLatitude = endLatitude,
+    endLongitude = endLongitude,
+    summaryJson = summaryJson,
+    detailJson = detailJson,
+    importedAt = importedAt,
+    fitFile = fitFileBase64?.let { FitFile(java.util.Base64.getDecoder().decode(it)) }
 )

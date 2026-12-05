@@ -221,6 +221,20 @@ class BackupRoundTripTest {
         )
         seedSet(skippedExercise, 0, reps = 8, seconds = null, weight = 60.0, status = SetStatus.SKIPPED)
 
+        // The landed run came from Garmin: its link and the raw JSON have to survive the round trip.
+        source.garminActivityDao().insert(
+            GarminActivity(
+                sortieId = landedRun, activityId = 21480011001L, activityName = "Morning Run",
+                activityType = "running", startedAt = millis("2026-01-02T07:00:00Z"), distanceMeters = 8690.5,
+                durationSeconds = 1665.0, movingDurationSeconds = 1650.0, elapsedDurationSeconds = 1680.0,
+                averageHr = 151.6, maxHr = 171.0, calories = 520.0, elevationGainMeters = 41.0,
+                elevationLossMeters = 39.0, averageSpeed = 5.22, averageCadence = 164.2, startLatitude = 41.8781,
+                startLongitude = -87.6298, endLatitude = null, endLongitude = null,
+                summaryJson = """{"activityId":21480011001,"trainingEffectLabel":"TEMPO"}""",
+                detailJson = """{"splitSummaries":[]}""", importedAt = millis("2026-01-02T07:30:00Z"),
+                fitFile = FitFile(byteArrayOf(14, 16, 0, 0, 1, 0, 0, 0, 46, 70, 73, 84)),
+            )
+        )
         val runPlan = seedPlan(
             landedRun, FlightPlanSource.SIMPLE_RUN, "Easy run", 30,
             warmup = null, notes = "conversational", runKind = "easy", targetDistance = 5.0,
@@ -311,6 +325,7 @@ class BackupRoundTripTest {
         val exercises: List<Exercise>,
         val generations: List<Generation>,
         val equipment: List<Equipment>,
+        val garminActivities: List<GarminActivity>,
     )
 
     private suspend fun snapshotOf(db: LiftoffDatabase) = Snapshot(
@@ -323,6 +338,7 @@ class BackupRoundTripTest {
         exercises = db.exerciseDao().getAll(),
         generations = db.generationDao().getAll(),
         equipment = db.equipmentDao().getAll(),
+        garminActivities = db.garminActivityDao().getAll(),
     )
 
     /**
@@ -398,6 +414,7 @@ class BackupRoundTripTest {
             compareTable("plannedExercise", before.plannedExercises, after.plannedExercises) { it.id }
             compareTable("plannedSet", before.plannedSets, after.plannedSets) { it.id }
             compareTable("runSegment", before.runSegments, after.runSegments) { it.id }
+            compareTable("garmin_activity", before.garminActivities, after.garminActivities) { it.id }
             compareTable("exercise", before.exercises, after.exercises) { it.id }
             compareTable("generation", before.generations, after.generations) { it.id }
             compareTable("equipment", before.equipment, after.equipment) { it.id }

@@ -86,6 +86,8 @@ fun MissionControlScreen(
     // The handshake the action runs, handed in rather than built here: DaemonConnectionCheck is concrete.
     checkDaemon: DaemonCheck,
     backupViewModel: BackupViewModel? = null,
+    /** Token exchange plus a one-item search; null hides the GARMIN card (the older screen tests). */
+    testGarmin: (suspend () -> Unit)? = null,
 ) {
     val vm = remember(settingsStore) { MissionControlViewModel(settingsStore, scope) }
     val state by vm.state.collectAsState()
@@ -94,6 +96,8 @@ fun MissionControlScreen(
     // the result row has to survive one.
     val connectionVm = remember(settingsStore) { ConnectionViewModel(settingsStore, scope, checkDaemon) }
     val connectionState by connectionVm.state.collectAsState()
+
+    val garminVm = testGarmin?.let { test -> remember(settingsStore) { GarminSettingsViewModel(settingsStore, scope, test) } }
 
     val eqVm = remember(equipmentDao) { EquipmentViewModel(equipmentDao, scope) }
     val eqState by eqVm.state.collectAsState()
@@ -149,6 +153,12 @@ fun MissionControlScreen(
             connectionVm = connectionVm,
             connectionState = connectionState,
         )
+        if (garminVm != null) {
+            val garminState by garminVm.state.collectAsState()
+            SectionCard(title = "GARMIN") {
+                GarminSection(state = garminState, vm = garminVm)
+            }
+        }
         SectionCard(title = "EQUIPMENT") {
             EquipmentSection(state = eqState, vm = eqVm)
         }
@@ -339,7 +349,7 @@ internal fun LabeledTextField(
 }
 
 @Composable
-private fun LabeledTextFieldWithIcon(
+internal fun LabeledTextFieldWithIcon(
     label: String,
     value: String,
     onChange: (String) -> Unit,

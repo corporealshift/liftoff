@@ -69,6 +69,10 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Garmin's own FIT decoder, for a linked run's laps and GPS track. Pure Java, no runtime dependencies.
+    implementation("com.garmin:fit:21.223.0")
+    // The landed run's route map, on OpenStreetMap tiles: no API key.
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
 
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

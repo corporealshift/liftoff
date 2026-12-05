@@ -362,11 +362,16 @@ class MissionManager(
         }
     }
 
-    /** Returns the Flight Plan id [advance] queued for the sortie that becomes current, or null if it queued none. */
+    /**
+     * Returns the Flight Plan id [advance] queued for the sortie that becomes current, or null if it queued none.
+     * [garmin] is the Garmin run the owner filled the entry from, linked in the same transaction; its sortieId is
+     * set here.
+     */
     suspend fun land(
         sortieId: Long,
         runDistance: Double? = null,
-        runMinutes: Double? = null
+        runMinutes: Double? = null,
+        garmin: GarminActivity? = null,
     ): Long? {
         val settings = settingsStore.settings.first()
         return db.withTransaction {
@@ -376,9 +381,59 @@ class MissionManager(
             val landed = land(sortie, clock.millis())
                 .copy(runDistance = runDistance, runMinutes = runMinutes)
             db.sortieDao().update(landed)
+            garmin?.let { linkGarmin(sortie, it) }
             db.flightPlanDao().markOpenSetsNotDone(sortieId)
             advance(sortie.missionId, settings)
         }
+    }
+
+    /** What [landFromGarmin] did: the plan [advance] queued, and the generations it superseded. */
+    data class GarminLanding(val queuedPlanId: Long?, val supersededIds: List<Long>)
+
+    /**
+     * Land the current PLANNED run sortie with a Garmin run the owner did without pressing Launch. It launches
+     * at the run's start and lands at its end, so the sortie's times are the run's; otherwise it is Launch and
+     * Land in one transaction, with Launch's supersede rule for the plan generations still open on it.
+     */
+    suspend fun landFromGarmin(
+        sortieId: Long,
+        runDistance: Double?,
+        runMinutes: Double?,
+        garmin: GarminActivity,
+    ): GarminLanding {
+        val settings = settingsStore.settings.first()
+        return db.withTransaction {
+            val sortie = db.sortieDao().get(sortieId)!!
+            val mission = db.missionDao().get(sortie.missionId)!!
+            check(mission.status == MissionStatus.ACTIVE) { "Mission must be ACTIVE" }
+            val current = currentSortie(db.sortieDao().getForMission(mission.id))
+            check(current != null && current.id == sortieId) { "Sortie must be current" }
+            check(sortie.type == SortieType.RUN) { "Only a run sortie lands from Garmin" }
+            requireNoneInFlight(db.sortieDao().getInFlight())
+            val superseded = db.generationDao().getOpenFlightPlanForSortie(sortieId).map { it.id }
+            val now = clock.millis()
+            val launchedAt = garmin.startedAt.coerceAtMost(now)
+            val runMillis = ((garmin.elapsedDurationSeconds ?: garmin.durationSeconds ?: 0.0) * 1000).toLong()
+            val landedAt = (launchedAt + runMillis).coerceAtMost(now)
+            val landed = land(launch(sortie, launchedAt), landedAt)
+                .copy(runDistance = runDistance, runMinutes = runMinutes)
+            db.sortieDao().update(landed)
+            linkGarmin(sortie, garmin)
+            db.flightPlanDao().markOpenSetsNotDone(sortieId)
+            GarminLanding(advance(sortie.missionId, settings), superseded)
+        }
+    }
+
+    /** The Garmin activity ids already on a sortie, so a picker never offers one twice. */
+    suspend fun linkedGarminActivityIds(): Set<Long> = db.garminActivityDao().linkedActivityIds().toSet()
+
+    private suspend fun linkGarmin(sortie: Sortie, garmin: GarminActivity) {
+        check(sortie.type == SortieType.RUN) { "Only a run sortie takes a Garmin run" }
+        // The unique index would refuse this too; checking first gives a message rather than an SQLException.
+        check(db.garminActivityDao().getByActivityId(garmin.activityId) == null) {
+            "That Garmin run is already on another sortie"
+        }
+        db.garminActivityDao().insert(garmin.copy(id = 0, sortieId = sortie.id))
     }
 
     /**

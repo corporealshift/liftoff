@@ -1,6 +1,7 @@
 package com.liftoff.app.ui.landed
 
 import com.liftoff.app.data.FlightPlanDetail
+import com.liftoff.app.data.GarminActivity
 import com.liftoff.app.data.LiftoffDatabase
 import com.liftoff.app.data.Mission
 import com.liftoff.app.data.PlannedExerciseDetail
@@ -9,6 +10,19 @@ import com.liftoff.app.data.SetStatus
 import com.liftoff.app.data.Sortie
 import com.liftoff.app.data.SortieState
 import com.liftoff.app.data.SortieType
+import com.liftoff.app.garmin.FitRun
+import com.liftoff.app.garmin.PaceVerdict
+import com.liftoff.app.garmin.PlannedStretch
+import com.liftoff.app.garmin.RunClock
+import com.liftoff.app.garmin.SegmentActual
+import com.liftoff.app.garmin.TrackPoint
+import com.liftoff.app.garmin.compareSegments
+import com.liftoff.app.garmin.formatPace
+import com.liftoff.app.garmin.formatPaceDelta
+import com.liftoff.app.garmin.metersPerUnit
+import com.liftoff.app.garmin.positionAt
+import com.liftoff.app.garmin.smoothedPaces
+import com.liftoff.app.garmin.splitsOf
 import com.liftoff.app.settings.DistanceUnit
 import com.liftoff.app.settings.WeightUnit
 import com.liftoff.app.ui.inflight.RunSegmentRow
@@ -21,6 +35,7 @@ import com.liftoff.app.ui.sortie.formatWeekDate
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.math.roundToInt
 
 sealed interface LandedHistoryState {
     object Loading : LandedHistoryState
@@ -114,6 +129,26 @@ private fun dateOf(sortie: Sortie, mission: Mission, zone: ZoneId): LocalDate =
         ?: mission.weekStart
 
 /** What a finished sortie's detail shows: nothing, a landed lift, a landed run, or a scrub. */
+/** A plan segment's actual: `8:36/mi`, and how it sat against the target. */
+data class SegmentResult(val actual: String, val verdict: PaceVerdict?, val verdictLabel: String?)
+
+data class SplitRow(val label: String, val time: String, val pace: String, val heartRate: String?)
+
+/** A route record with its smoothed pace, seconds per unit. */
+data class RoutePoint(val latitude: Double, val longitude: Double, val pace: Double)
+
+data class RouteMarker(val latitude: Double, val longitude: Double, val label: String)
+
+/** The pace heat map: the route, a marker at each whole mile or km, and the pace band the colors span. */
+data class RouteMap(
+    val points: List<RoutePoint>,
+    val markers: List<RouteMarker>,
+    val fastestPace: Double,
+    val slowestPace: Double,
+    val fastestLabel: String,
+    val slowestLabel: String,
+)
+
 sealed interface LandedDetail {
     object Loading : LandedDetail
 
@@ -143,6 +178,15 @@ sealed interface LandedDetail {
         val recordedDuration: String?,
         val planNote: String?,
         val sortieNote: String?,
+        /** "From Garmin" and what the linked run adds; null when the run was typed in. */
+        val garminLine: String? = null,
+        /** One per entry of [segments]: what the run did over that stretch, or null where there's nothing to compare. */
+        val segmentResults: List<SegmentResult?> = emptyList(),
+        /** Per mile or km, from the linked run's FIT file. */
+        val splits: List<SplitRow> = emptyList(),
+        val route: RouteMap? = null,
+        /** A Garmin run is linked but its FIT file isn't here yet: the detail offers to fetch it. */
+        val fitMissing: Boolean = false,
     ) : LandedDetail
 
     data class Scrubbed(
@@ -188,6 +232,7 @@ fun deriveLandedDetail(
     weightUnit: WeightUnit,
     distanceUnit: DistanceUnit,
     zone: ZoneId,
+    garmin: GarminActivity? = null,
 ): LandedDetail {
     val sortieNumber = sortie.index + 1
     val typeWord = if (sortie.type == SortieType.RUN) "Run" else "Lift"
@@ -224,6 +269,10 @@ fun deriveLandedDetail(
     val dateLabel = landedDateLabel(sortie, mission, zone)
 
     if (sortie.type == SortieType.RUN) {
+        val fit = garmin?.fitFile?.let { FitRun.parse(it.bytes) }
+        val track = fit?.track.orEmpty()
+        val stretches = plan?.segments.orEmpty().map { PlannedStretch(it.description, it.distance, it.minutes) }
+        val actuals = if (track.isEmpty()) emptyList() else compareSegments(stretches, track, distanceUnit)
         return LandedDetail.Run(
             sortieId = sortie.id,
             sortieNumber = sortieNumber,
@@ -246,6 +295,11 @@ fun deriveLandedDetail(
             recordedDuration = sortie.runMinutes?.let { formatRecordedDuration(it) },
             planNote = planNote,
             sortieNote = sortie.notes,
+            garminLine = garmin?.let(::garminLine),
+            segmentResults = actuals.map { it?.let { a -> segmentResult(a, distanceUnit) } },
+            splits = splitRows(track, distanceUnit),
+            route = routeMap(track, distanceUnit),
+            fitMissing = garmin != null && fit == null,
         )
     }
 
@@ -327,3 +381,69 @@ private fun landedDateLabel(sortie: Sortie, mission: Mission?, zone: ZoneId): St
     (sortie.landedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         ?: sortie.launchedAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() }
         ?: mission?.weekStart)?.let(::formatWeekDate)
+
+private fun unitWord(unit: DistanceUnit) = if (unit == DistanceUnit.MI) "mi" else "km"
+
+/** `8:36/mi` for a one-unit stretch; `19:05 · 9:32/mi` when the time and pace differ. */
+internal fun segmentResult(a: SegmentActual, unit: DistanceUnit): SegmentResult {
+    val pace = "${formatPace(a.pace)}/${unitWord(unit)}"
+    val time = formatPace(a.seconds)
+    val actual = if (time == formatPace(a.pace)) pace else "$time \u00b7 $pace"
+    val label = when (a.verdict) {
+        PaceVerdict.ON -> "on pace"
+        PaceVerdict.FAST -> "${formatPaceDelta(a.offBy)} fast"
+        PaceVerdict.SLOW -> "${formatPaceDelta(a.offBy)} slow"
+        null -> null
+    }
+    return SegmentResult(
+        actual = if (a.partial) "$actual (run ended)" else actual,
+        verdict = a.verdict,
+        verdictLabel = label,
+    )
+}
+
+internal fun splitRows(track: List<TrackPoint>, unit: DistanceUnit): List<SplitRow> =
+    splitsOf(track, unit).map { s ->
+        SplitRow(
+            label = if (s.distance >= 0.995) s.number.toString() else "%.2f".format(s.distance),
+            time = formatPace(s.seconds),
+            pace = "${formatPace(s.pace)}/${unitWord(unit)}",
+            heartRate = s.averageHr?.toString(),
+        )
+    }
+
+/** Null when the track has no positions to draw. The color band is the 5th-95th percentile, so a stop doesn't set it. */
+internal fun routeMap(track: List<TrackPoint>, unit: DistanceUnit): RouteMap? {
+    val paces = smoothedPaces(track, unit)
+    val points = track.indices.mapNotNull { i ->
+        val p = track[i]
+        val pace = paces[i] ?: return@mapNotNull null
+        RoutePoint(p.latitude ?: return@mapNotNull null, p.longitude ?: return@mapNotNull null, pace)
+    }
+    if (points.size < 2) return null
+    val sorted = points.map { it.pace }.sorted()
+    val fastest = sorted[sorted.size / 20]
+    val slowest = sorted[(sorted.size * 19) / 20].coerceAtLeast(fastest + 1.0)
+    val per = metersPerUnit(unit)
+    val total = RunClock.of(track).totalMeters
+    // A run that ends a float's width short of a whole mile still gets that mile's marker.
+    val markers = (1..(total / per + 0.005).toInt()).mapNotNull { k ->
+        positionAt(track, k * per)?.let { (lat, lon) -> RouteMarker(lat, lon, k.toString()) }
+    }
+    return RouteMap(
+        points = points,
+        markers = markers,
+        fastestPace = fastest,
+        slowestPace = slowest,
+        fastestLabel = "${formatPace(fastest)}/${unitWord(unit)}",
+        slowestLabel = "${formatPace(slowest)}/${unitWord(unit)}",
+    )
+}
+
+/** The landed run's Garmin extras on one line: `From Garmin · avg HR 152 · max HR 171`. */
+internal fun garminLine(garmin: GarminActivity): String =
+    listOfNotNull(
+        "From Garmin",
+        garmin.averageHr?.let { "avg HR ${it.roundToInt()}" },
+        garmin.maxHr?.let { "max HR ${it.roundToInt()}" },
+    ).joinToString(" \u00b7 ")

@@ -36,6 +36,7 @@ import androidx.compose.ui.window.Dialog
 import com.liftoff.app.AppContainer
 import com.liftoff.app.data.SetStatus
 import com.liftoff.app.settings.WeightUnit
+import com.liftoff.app.ui.garmin.GarminFill
 import com.liftoff.app.ui.sortie.formatWeight
 import com.liftoff.app.ui.theme.*
 import kotlinx.coroutines.CoroutineScope
@@ -64,6 +65,7 @@ fun InFlightScreen(
             queueGeneration = { id -> container.generationEnqueuer().enqueue(id) },
             cancelGeneration = { id -> container.generationCanceller().cancel(id) },
             actionScope = actionScope,
+            garminRuns = container.garminRuns,
         )
     }
     // The watcher outlives a change of the onBack this screen was handed, so it reads the latest one.
@@ -72,6 +74,8 @@ fun InFlightScreen(
     val state by vm.state.collectAsState()
     val message by vm.message.collectAsState()
     val runErrors by vm.runErrors.collectAsState()
+    val garminKeySet by vm.garminKeySet.collectAsState()
+    val garminFill by (vm.garmin?.view ?: remember { kotlinx.coroutines.flow.MutableStateFlow(GarminFill.Idle) }).collectAsState()
 
     var expandedSet by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var editingSetId by remember { mutableStateOf<Long?>(null) }
@@ -233,7 +237,12 @@ fun InFlightScreen(
                 landingRun = false
                 vm.clearRunErrors()
                 vm.clearMessage()
+                vm.clearGarmin()
             },
+            garmin = if (vm.garmin != null && garminKeySet) garminFill else null,
+            onFillFromGarmin = { vm.fillFromGarmin() },
+            onPickGarmin = { vm.pickGarmin(it) },
+            onClearGarmin = { vm.clearGarmin() },
         )
     }
 

@@ -42,7 +42,8 @@ one nabu daemon on the owner's PC.
 - Accounts, multiple users, cloud sync, a backend server, or a Play Store release.
 - Any paid LLM API. Generation runs on the owner's local model via nabu.
 - LLM-driven exercise swaps mid-workout (e.g. "the rack is taken"). Manual edits only.
-- Rest timers, charts and analytics, wearable or Health Connect integration.
+- Rest timers, charts and analytics, wearable or Health Connect integration. Garmin run import
+  is the one exception: see §6 and the amendment of 2026-12-02. (amended 2026-12-02)
 - Generating anything while the phone is offline. Offline, the app reuses plans; it does
   not create them.
 
@@ -247,7 +248,10 @@ actual ones, and the plan is marked `source = REFLY`. Re-fly works fully offline
   were. No confirmation, because nothing is lost (amended 2026-11-02).
 - **Every action is written to Room immediately.** If the process is killed, the In-Flight
   screen comes back exactly as it was left.
-- **No network is needed anywhere in this flow.**
+- **No network is needed anywhere in this flow.** "Fill from Garmin" in a run's Land dialog is
+  an optional helper on top of it: it is offered only with a Garmin key set, it fetches before
+  Land is pressed, and any failure leaves the manual fields working. Land itself writes only to
+  Room (amended 2026-12-02).
 
 ---
 
@@ -582,6 +586,7 @@ The data lives in **Room**. Settings live in **DataStore Preferences**.
 | `Exercise` | `normalizedName` (unique), `displayName` |
 | `Generation` | `kind`, `missionId`, `sortieId?`, `status` (QUEUED/RUNNING/SUCCEEDED/FAILED/CANCELLED), `nabuSessionId?`, `lastEventId?`, `attempt`, `error?`, `createdAt`, `finishedAt?` |
 | `Equipment` | `key` (short id used in prompts, unique, `[a-z0-9_]+`), `name`, `notes`, `active` |
+| `GarminActivity` | `sortieId` (unique), `activityId` (Garmin's id; unique), `activityName?`, `activityType?`, `startedAt`, distance and durations in Garmin's units (meters, seconds), `averageHr?`, `maxHr?`, `calories?`, elevation, speed, cadence, start/end coordinates, `summaryJson` and `detailJson?` (Garmin's replies, as sent), `importedAt` (amended 2026-12-02) |
 
 - **Removing equipment** marks it inactive rather than deleting it, so history that refers
   to it stays readable. Inactive items are left out of prompts.
@@ -591,6 +596,7 @@ The data lives in **Room**. Settings live in **DataStore Preferences**.
   - default pattern, session length (minutes), units, history window (days)
   - run-generation toggle
   - objectives and constraints (free text)
+  - Garmin Personal API key, and when it last worked (amended 2026-12-02)
 - **Storage of the token.** The token is stored the way nabu's Android client stores it: in
   app-private DataStore. The daemon is reachable only over loopback and Tailscale. This is
   a deliberate match with nabu, not an oversight.
@@ -827,6 +833,7 @@ Each milestone ends with the project gate passing.
 | 12 | nabu client code | Copy `DaemonClient` and protocol types | Shared Kotlin library (premature for two clients) |
 | 13 | Token storage | App-private DataStore, as nabu's client does | Keystore encryption (inconsistent with nabu; the daemon is only on loopback and Tailscale) |
 | 14 | JSON Schema | Small in-house validator for the subset used | A full JSON Schema library (heavy for a fixed, small subset) |
+| 15 | Garmin run import | Garmin Connect Personal API (official, read-only, self-serve key), on demand at Land (amended 2026-12-02) | Health Connect (Garmin doesn't document which session fields it writes; adds a permission flow and a large dependency); unofficial Garmin SSO libraries (break often, accounts get rate-locked); Garmin's business Activity API (needs approval and a server for webhooks); FIT file import via the picker (more tapping than typing two numbers) |
 
 ---
 
@@ -860,6 +867,61 @@ Each milestone ends with the project gate passing.
 
 Changes made to this document after approval are listed here, newest first, and marked
 inline in the section they affect: what changed, when, and why.
+
+- **2026-12-03 — add: splits, plan against actual, and the pace map for a Garmin run (§6, §15,
+  amends 2026-12-02).** The owner asked whether the import could show if the plan's per-mile
+  targets were met, and to see the route as a pace heat map. Neither JSON reply carries laps
+  or a track (the Personal API answers 404 for splits), but the run's original FIT file does,
+  and the API serves it at `download-service/files/activity/{id}`, zipped. The decisions:
+  - **Keep the FIT file.** It is fetched with the rest at link time and stored whole on the
+    `GarminActivity` row (`fitFile`, schema v3, an `ALTER TABLE` migration), in keeping with
+    "all the data": laps, track and anything read later come from it, never from a second
+    store. A failed fetch still links the run; the landed run then offers "Get splits and
+    route from Garmin". The backup carries it as base64 (`fit_file_base64`).
+  - **Decoding** uses Garmin's own FIT Java SDK (`com.garmin:fit`, no runtime dependencies),
+    which also writes the synthetic FIT files the tests use, so no real route is committed.
+  - **Splits** are read off the track by the owner's distance unit rather than taken from the
+    watch's laps, so a km owner gets km splits from a watch lapping miles. Records more than
+    15 s apart are a pause, not running time. On a real run they agree with the laps to 1 s.
+  - **Plan against actual.** The plan's distance segments are laid end to end from the start
+    of the track; walk segments (no distance) have no actual, since the watch is started at the
+    run. The target is the pace the segment's text names (`9:10-9:20/mi`), else its minutes over
+    its distance with 10 s either side. Each shows the actual pace and "on pace" / "0:12 fast" /
+    "0:20 slow"; the words carry it, the color only backs them.
+  - **The map** is osmdroid on OpenStreetMap tiles (no API key), grayed, with the route drawn
+    in red (slower) through yellow to green (faster), the owner's choice, over the 5th to
+    95th percentile of 20 s smoothed pace, with a marker at each whole mile or km and a legend.
+    The splits table carries the same numbers as text.
+  - **The coach** sees each whole split's pace on a `splits:` line under the run.
+
+- **2026-12-02 — add: Garmin run import (§1 Non-goals, §6, §8, §15).** The owner wears a
+  Garmin vivomove, and its runs reach Garmin Connect through the Garmin Connect phone app;
+  typing their distance and time again at Land is busywork. This lifts the wearable non-goal
+  for one thing only: importing Garmin runs into run sorties. Health Connect and everything
+  else stay out of scope. The decisions:
+  - **Source.** Garmin's Connect Personal API, opened to individuals on 2026-10-21. It is
+    read-only, for the owner's own data, and needs no approval. A key from Garmin Connect on
+    the web is stored in DataStore like the daemon token (decision 13). It is exchanged for a
+    24-hour token kept only in memory, and it is never written to logs or to the export.
+  - **Land stays offline.** "Fill from Garmin" fetches before Land is pressed. It fills the
+    distance and duration fields through the same parsing a typed entry gets, so the owner
+    can still edit or clear them. Land then links the run in the same transaction as the
+    actuals. With no key or no network, Land works exactly as before.
+  - **Matching.** Runs only, not yet linked to any sortie, started from 12 hours before
+    Launch until now, closest to Launch first. When there are several, the owner picks one.
+  - **A run done without Launch.** The current `PLANNED` run sortie gets "Land from Garmin"
+    on the Launchpad. It launches at the run's start and lands at its end, in one
+    transaction, with Launch's supersede rule. Runs that match no sortie are not imported.
+  - **All the data.** Each link is a `GarminActivity` row. It holds the main fields as
+    columns, plus Garmin's search item and single-activity reply (splits included) as sent.
+    It is a table rather than columns on `Sortie` so the raw data has room and a sortie stays
+    a sortie. Unique `activityId` and unique `sortieId` mean one Garmin run per sortie and
+    one sortie per Garmin run. The API has no GPS track endpoint: a route exists only inside
+    the original FIT file, and is not imported yet.
+  - **The coach** sees a linked run's average and maximum heart rate on its History line
+    (§7.4). A run without them reads as before.
+  - This is the database's first schema change (version 1 → 2), with a real migration. The
+    backup file gains `garmin_activities`; a file from before it imports as having none.
 
 - **2026-11-26 — add: a sortie can be added to a confirmed week (§4.1, §4.2, §4.3, §5.1, §9,
   §13, §15, §16).** Issue #88: "I want to be able to add a workout to a week, sometimes I'm

@@ -1,6 +1,7 @@
 package com.liftoff.app.ui.landed
 
 import com.liftoff.app.data.LiftoffDatabase
+import com.liftoff.app.garmin.GarminRuns
 import com.liftoff.app.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -36,19 +37,27 @@ class LandedStates(
             db.sortieDao().observeById(sortieId),
             settingsStore.settings.map { it.weightUnit }.distinctUntilChanged(),
             settingsStore.settings.map { it.distanceUnit }.distinctUntilChanged(),
-        ) { sortie, weightUnit, distanceUnit -> Triple(sortie, weightUnit, distanceUnit) }
-            .map { (sortie, weightUnit, distanceUnit) ->
-                if (sortie == null) LandedDetail.Loading
-                else deriveLandedDetail(
-                    db.flightPlanDao().getPlan(sortieId),
-                    sortie,
-                    db.missionDao().get(sortie.missionId),
-                    weightUnit,
-                    distanceUnit,
-                    zone()
-                )
-            }
+            // Re-emits when a FIT file is fetched for a run linked without one.
+            db.garminActivityDao().observeForSortie(sortieId),
+        ) { sortie, weightUnit, distanceUnit, garmin ->
+            if (sortie == null) LandedDetail.Loading
+            else deriveLandedDetail(
+                db.flightPlanDao().getPlan(sortieId),
+                sortie,
+                db.missionDao().get(sortie.missionId),
+                weightUnit,
+                distanceUnit,
+                zone(),
+                garmin,
+            )
+        }
             .flowOn(Dispatchers.IO)
+
+    /** Fetch and keep the FIT file of the Garmin run linked to [sortieId]. Throws GarminException. */
+    suspend fun fetchFit(sortieId: Long, garminRuns: GarminRuns) {
+        val linked = db.garminActivityDao().getForSortie(sortieId) ?: return
+        db.garminActivityDao().setFitFile(sortieId, garminRuns.fitFile(linked.activityId))
+    }
 
     /** Decision 7: a blank saves as null, which is what clears the note. */
     suspend fun saveNote(sortieId: Long, text: String) =
